@@ -1,0 +1,52 @@
+name: Weekly A-share close
+
+'on':
+  schedule:
+    - cron: '0 8 * * 5' # Friday 16:00 Asia/Shanghai
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/weekly-close.yml'
+      - 'quote_core.py'
+      - 'contract.json'
+      - 'weekly_close.py'
+      - 'test_weekly_close.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: weekly-a-share-close
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Test with synthetic quotes
+        run: python3 -B -m unittest -q test_weekly_close
+
+      - name: Verify weekly close
+        if: >-
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          github.repository == 'andrew670005/fyp-stock-workbench' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        env:
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          rc=0
+          result="$(python3 -B weekly_close.py 2>/dev/null)" || rc=$?
+          case "$rc:$result" in
+            0:verified|0:holiday|0:outside_window|1:calendar_unavailable|1:rejected|1:cooldown|1:sina_unavailable|1:tencent_unavailable|1:history_unavailable)
+              printf '%s\n' "$result" ;;
+            *) echo 'Unexpected verification output'; exit 1 ;;
+          esac
+          exit "$rc"
